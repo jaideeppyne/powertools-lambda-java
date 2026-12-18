@@ -37,7 +37,8 @@ public class KinesisBatchMessageHandlerBuilder
                 null,
                 null,
                 successHandler,
-                failureHandler);
+                failureHandler,
+                failFast);
     }
 
     @Override
@@ -48,7 +49,8 @@ public class KinesisBatchMessageHandlerBuilder
                 messageHandler,
                 messageClass,
                 successHandler,
-                failureHandler);
+                failureHandler,
+                failFast);
     }
 
     @Override

@@ -45,28 +45,35 @@ public class DynamoDbBatchMessageHandler implements BatchMessageHandler<Dynamodb
     private final BiConsumer<DynamodbEvent.DynamodbStreamRecord, Throwable> failureHandler;
     private final BiConsumer<DynamodbEvent.DynamodbStreamRecord, Context> rawMessageHandler;
 
+    private final boolean failFast;
+
     public DynamoDbBatchMessageHandler(Consumer<DynamodbEvent.DynamodbStreamRecord> successHandler,
             BiConsumer<DynamodbEvent.DynamodbStreamRecord, Throwable> failureHandler,
             BiConsumer<DynamodbEvent.DynamodbStreamRecord, Context> rawMessageHandler) {
+        this(successHandler, failureHandler, rawMessageHandler, false);
+    }
+
+    public DynamoDbBatchMessageHandler(Consumer<DynamodbEvent.DynamodbStreamRecord> successHandler,
+            BiConsumer<DynamodbEvent.DynamodbStreamRecord, Throwable> failureHandler,
+            BiConsumer<DynamodbEvent.DynamodbStreamRecord, Context> rawMessageHandler, boolean failFast) {
         this.successHandler = successHandler;
         this.failureHandler = failureHandler;
         this.rawMessageHandler = rawMessageHandler;
+        this.failFast = failFast;
     }
 
     @Override
     public StreamsEventResponse processBatch(DynamodbEvent event, Context context) {
-        List<StreamsEventResponse.BatchItemFailure> batchItemFailures = event.getRecords()
-                .stream()
-                .map(eventRecord -> processBatchItem(eventRecord, context))
-                .filter(Optional::isPresent)
-                .map(Optional::get)
-                .collect(Collectors.toList());
-
-        return StreamsEventResponse.builder().withBatchItemFailures(batchItemFailures).build();
+        List<StreamsEventResponse.BatchItemFailure> failures = SequentialBatchProcessor.process(
+                event.getRecords(), record -> processBatchItem(record, context), failFast,
+                record -> StreamsEventResponse.BatchItemFailure.builder()
+                        .withItemIdentifier(record.getDynamodb().getSequenceNumber()).build());
+        return StreamsEventResponse.builder().withBatchItemFailures(failures).build();
     }
 
     @Override
     public StreamsEventResponse processBatchInParallel(DynamodbEvent event, Context context) {
+        SequentialBatchProcessor.checkParallel(failFast);
         MultiThreadMDC multiThreadMDC = new MultiThreadMDC();
         Object capturedSubsegment = XRayTraceEntityPropagator.captureTraceEntity();
 
@@ -95,6 +102,7 @@ public class DynamoDbBatchMessageHandler implements BatchMessageHandler<Dynamodb
 
     @Override
     public StreamsEventResponse processBatchInParallel(DynamodbEvent event, Context context, Executor executor) {
+        SequentialBatchProcessor.checkParallel(failFast);
         MultiThreadMDC multiThreadMDC = new MultiThreadMDC();
         Object capturedSubsegment = XRayTraceEntityPropagator.captureTraceEntity();
 

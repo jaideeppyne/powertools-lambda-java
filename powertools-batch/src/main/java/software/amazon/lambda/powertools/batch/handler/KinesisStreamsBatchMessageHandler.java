@@ -50,13 +50,24 @@ public class KinesisStreamsBatchMessageHandler<M> implements BatchMessageHandler
     private final Consumer<KinesisEvent.KinesisEventRecord> successHandler;
     private final BiConsumer<KinesisEvent.KinesisEventRecord, Throwable> failureHandler;
 
+    private final boolean failFast;
+
     public KinesisStreamsBatchMessageHandler(BiConsumer<KinesisEvent.KinesisEventRecord, Context> rawMessageHandler,
             BiConsumer<M, Context> messageHandler,
             Class<M> messageClass,
             Consumer<KinesisEvent.KinesisEventRecord> successHandler,
             BiConsumer<KinesisEvent.KinesisEventRecord, Throwable> failureHandler) {
+        this(rawMessageHandler, messageHandler, messageClass, successHandler, failureHandler, false);
+    }
+
+    public KinesisStreamsBatchMessageHandler(BiConsumer<KinesisEvent.KinesisEventRecord, Context> rawMessageHandler,
+            BiConsumer<M, Context> messageHandler,
+            Class<M> messageClass,
+            Consumer<KinesisEvent.KinesisEventRecord> successHandler,
+            BiConsumer<KinesisEvent.KinesisEventRecord, Throwable> failureHandler, boolean failFast) {
 
         this.rawMessageHandler = rawMessageHandler;
+        this.failFast = failFast;
         this.messageHandler = messageHandler;
         this.messageClass = messageClass;
         this.successHandler = successHandler;
@@ -65,18 +76,16 @@ public class KinesisStreamsBatchMessageHandler<M> implements BatchMessageHandler
 
     @Override
     public StreamsEventResponse processBatch(KinesisEvent event, Context context) {
-        List<StreamsEventResponse.BatchItemFailure> batchItemFailures = event.getRecords()
-                .stream()
-                .map(eventRecord -> processBatchItem(eventRecord, context))
-                .filter(Optional::isPresent)
-                .map(Optional::get)
-                .collect(Collectors.toList());
-
-        return StreamsEventResponse.builder().withBatchItemFailures(batchItemFailures).build();
+        List<StreamsEventResponse.BatchItemFailure> failures = SequentialBatchProcessor.process(
+                event.getRecords(), record -> processBatchItem(record, context), failFast,
+                record -> StreamsEventResponse.BatchItemFailure.builder()
+                        .withItemIdentifier(record.getKinesis().getSequenceNumber()).build());
+        return StreamsEventResponse.builder().withBatchItemFailures(failures).build();
     }
 
     @Override
     public StreamsEventResponse processBatchInParallel(KinesisEvent event, Context context) {
+        SequentialBatchProcessor.checkParallel(failFast);
         MultiThreadMDC multiThreadMDC = new MultiThreadMDC();
         Object capturedSubsegment = XRayTraceEntityPropagator.captureTraceEntity();
 
@@ -105,6 +114,7 @@ public class KinesisStreamsBatchMessageHandler<M> implements BatchMessageHandler
 
     @Override
     public StreamsEventResponse processBatchInParallel(KinesisEvent event, Context context, Executor executor) {
+        SequentialBatchProcessor.checkParallel(failFast);
         MultiThreadMDC multiThreadMDC = new MultiThreadMDC();
         Object capturedSubsegment = XRayTraceEntityPropagator.captureTraceEntity();
 

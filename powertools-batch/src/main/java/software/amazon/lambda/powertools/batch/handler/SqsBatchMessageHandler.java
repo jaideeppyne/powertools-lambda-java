@@ -55,13 +55,23 @@ public class SqsBatchMessageHandler<M> implements BatchMessageHandler<SQSEvent, 
     private final Consumer<SQSEvent.SQSMessage> successHandler;
     private final BiConsumer<SQSEvent.SQSMessage, Throwable> failureHandler;
 
+    private final boolean failFast;
+
     public SqsBatchMessageHandler(BiConsumer<M, Context> messageHandler, Class<M> messageClass,
             BiConsumer<SQSEvent.SQSMessage, Context> rawMessageHandler,
             Consumer<SQSEvent.SQSMessage> successHandler,
             BiConsumer<SQSEvent.SQSMessage, Throwable> failureHandler) {
+        this(messageHandler, messageClass, rawMessageHandler, successHandler, failureHandler, false);
+    }
+
+    public SqsBatchMessageHandler(BiConsumer<M, Context> messageHandler, Class<M> messageClass,
+            BiConsumer<SQSEvent.SQSMessage, Context> rawMessageHandler,
+            Consumer<SQSEvent.SQSMessage> successHandler,
+            BiConsumer<SQSEvent.SQSMessage, Throwable> failureHandler, boolean failFast) {
         this.messageHandler = messageHandler;
         this.messageClass = messageClass;
         this.rawMessageHandler = rawMessageHandler;
+        this.failFast = failFast;
         this.successHandler = successHandler;
         this.failureHandler = failureHandler;
     }
@@ -71,7 +81,7 @@ public class SqsBatchMessageHandler<M> implements BatchMessageHandler<SQSEvent, 
         SQSBatchResponse response = SQSBatchResponse.builder().withBatchItemFailures(new ArrayList<>()).build();
 
         // If we are working on a FIFO queue, when any message fails we should stop processing and return the
-        // rest of the batch as failed too. We use this variable to track when that has happened.
+        // rest of the batch as failed too. The fail-fast option enables this for standard queues.
         // https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html#services-sqs-batchfailurereporting
         final AtomicBoolean failWholeBatch = new AtomicBoolean(false);
 
@@ -84,8 +94,10 @@ public class SqsBatchMessageHandler<M> implements BatchMessageHandler<SQSEvent, 
 
             processBatchItem(message, context).ifPresent(batchItemFailure -> {
                 response.getBatchItemFailures().add(batchItemFailure);
-                if (messageGroupId != null) {
+                if (failFast || messageGroupId != null) {
                     failWholeBatch.set(true);
+                }
+                if (messageGroupId != null) {
                     LOGGER.info(
                             "A message in a batch with messageGroupId {} and messageId {} failed; failing the rest of the batch too",
                             messageGroupId, message.getMessageId());
@@ -106,6 +118,7 @@ public class SqsBatchMessageHandler<M> implements BatchMessageHandler<SQSEvent, 
 
     @Override
     public SQSBatchResponse processBatchInParallel(SQSEvent event, Context context) {
+        SequentialBatchProcessor.checkParallel(failFast);
         if (isFIFOEnabled(event)) {
             throw new UnsupportedOperationException(
                     "FIFO queues are not supported in parallel mode, use the processBatch method instead");
@@ -139,6 +152,7 @@ public class SqsBatchMessageHandler<M> implements BatchMessageHandler<SQSEvent, 
 
     @Override
     public SQSBatchResponse processBatchInParallel(SQSEvent event, Context context, Executor executor) {
+        SequentialBatchProcessor.checkParallel(failFast);
         if (isFIFOEnabled(event)) {
             throw new UnsupportedOperationException(
                     "FIFO queues are not supported in parallel mode, use the processBatch method instead");

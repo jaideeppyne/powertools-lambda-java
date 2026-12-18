@@ -466,6 +466,15 @@ For more information on configuring `ReportBatchItemFailures`, see the details f
         }
     ```
 
+## Stopping on the first failure
+
+Add `.withFailFast()` to the sequential DynamoDB Streams, Kinesis Streams, or standard SQS handler
+builder to stop processing after the first failed record. The response reports the failed record
+and every unprocessed record as failures so Lambda can retry them. Skipped records do not invoke callbacks.
+
+SQS FIFO already stops on the first failure. The option does not change FIFO behavior or apply to
+either `processBatchInParallel` overload.
+
 ## Parallel processing
 You can choose to process batch items in parallel using the `BatchMessageHandler#processBatchInParallel()` 
 instead of `BatchMessageHandler#processBatch()`. Partial batch failure works the same way but items are processed

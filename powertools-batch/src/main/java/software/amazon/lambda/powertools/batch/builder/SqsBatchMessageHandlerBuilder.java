@@ -38,7 +38,8 @@ public class SqsBatchMessageHandlerBuilder extends AbstractBatchMessageHandlerBu
                 null,
                 rawMessageHandler,
                 successHandler,
-                failureHandler
+                failureHandler,
+                failFast
         );
     }
 
@@ -50,7 +51,8 @@ public class SqsBatchMessageHandlerBuilder extends AbstractBatchMessageHandlerBu
                 messageClass,
                 null,
                 successHandler,
-                failureHandler
+                failureHandler,
+                failFast
         );
     }
 

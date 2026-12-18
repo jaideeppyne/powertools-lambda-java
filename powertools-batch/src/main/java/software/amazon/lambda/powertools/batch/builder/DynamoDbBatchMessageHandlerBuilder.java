@@ -38,7 +38,8 @@ public class DynamoDbBatchMessageHandlerBuilder
         return new DynamoDbBatchMessageHandler(
                 this.successHandler,
                 this.failureHandler,
-                rawMessageHandler);
+                rawMessageHandler,
+                failFast);
     }
 
     @Override

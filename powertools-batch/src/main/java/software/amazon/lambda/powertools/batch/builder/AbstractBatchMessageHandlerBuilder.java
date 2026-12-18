@@ -35,6 +35,19 @@ import software.amazon.lambda.powertools.batch.handler.BatchMessageHandler;
 abstract class AbstractBatchMessageHandlerBuilder<T, C, E, R> {
     protected BiConsumer<T, Throwable> failureHandler;
     protected Consumer<T> successHandler;
+    protected boolean failFast;
+
+    /**
+     * Stops sequential processing after the first failed record. The failed record and remaining
+     * records are returned for retry. Skipped records do not invoke callbacks.
+     * This option is not supported by parallel processing.
+     *
+     * @return This builder
+     */
+    public C withFailFast() {
+        this.failFast = true;
+        return getThis();
+    }
 
     /**
      * Provides an (Optional!) success handler. A success handler is invoked
